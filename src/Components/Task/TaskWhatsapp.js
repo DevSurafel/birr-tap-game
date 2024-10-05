@@ -67,7 +67,7 @@ const TaskWhatsapp = ({ showModal, setShowModal }) => {
 
 
   const handleTaskLinkClick = () => {
-    window.open("https://whatsapp.com/channel/0029VapOWs5ICVfmMTJaAS21");
+    window.open("https://t.me/+p9ThUnIaaV0wYzZk");
 
     setTimeout(() => {
       setShowTaskButton(false);
@@ -84,7 +84,7 @@ const TaskWhatsapp = ({ showModal, setShowModal }) => {
     }
 
     const response = await fetch(
-      `https://api.telegram.org/bot***REMOVED***/getChatMember?chat_id=-1002157796678&user_id=${id}`
+      `https://api.telegram.org/bot***REMOVED***/getChatMember?chat_id=-1001379581156&user_id=${id}`
     );
     const data = await response.json();
 
