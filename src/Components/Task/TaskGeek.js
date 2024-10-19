@@ -12,8 +12,9 @@ import {
 import { useUser } from "../../context/userContext";
 // import { EnergyContext } from "../context/EnergyContext";
 
-const TaskTw = ({ showModal, setShowModal }) => {
-  const { id, balance, setBalance, taskCompleted2, setTaskCompleted2 } = useUser();
+
+const TaskGeek = ({ showModal, setShowModal }) => {
+  const { id, balance, setBalance, taskCompleted, setTaskCompleted } = useUser();
 
   const [isVerified, setIsVerified] = useState(false);
   const [showCheckButton, setShowCheckButton] = useState(false);
@@ -22,7 +23,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
   const [showTaskButton, setShowTaskButton] = useState(true);
   const [counter, setCounter] = useState(null);
   const [intervalId, setIntervalId] = useState(null);
-  const taskID = "task_tw_1"; // Assign a unique ID to this task
+  const taskID = "task_geek"; // Assign a unique ID to this task
   const [openComplete, setOpenComplete] = useState(false);
   const [isMissionButtonDisabled, setIsMissionButtonDisabled] = useState(true);
 
@@ -54,7 +55,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
 
     if (id) {
       checkTaskCompletion(id, taskID).then((completed) => {
-        setTaskCompleted2(completed);
+        setTaskCompleted(completed);
         if (completed) {
           setMessage("");
           setIsMissionButtonDisabled(false);
@@ -67,7 +68,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
 
 
   const handleTaskLinkClick = () => {
-    window.open("https://t.me/+p9ThUnIaaV0wYzZk");
+    window.open("https://t.me/geeks_house_bot/geeks?startapp=M1TCA35W6624399776");
 
     setTimeout(() => {
       setShowTaskButton(false);
@@ -83,8 +84,9 @@ const TaskTw = ({ showModal, setShowModal }) => {
       clearInterval(intervalId);
     }
 
+    
     const response = await fetch(
-      `https://api.telegram.org/bot***REMOVED***/getChatMember?chat_id=-1001379581156&user_id=${id}`
+      `https://api.telegram.org/bot${process.env.REACT_APP_TELEGRAM_BOT_TOKEN}/getChatMember?chat_id=-1001379581156&user_id=${id}`
     );
     const data = await response.json();
 
@@ -102,7 +104,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
     } else {
       setTimeout(() => {
         setMessage(
-          "Please follow the x channel first before you can claim this task bonus."
+          "Please start the game first before you can claim this task bonus."
         );
       }, 1000);
       setCounter(15);
@@ -192,7 +194,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
       // Update the user's count in Firestore
       await updateUserCountInFirestore(id, newCount);
 
-      setTaskCompleted2(true);
+      setTaskCompleted(true);
     } else {
       setMessage("Please verify the task first.");
     }
@@ -218,14 +220,13 @@ const TaskTw = ({ showModal, setShowModal }) => {
                             </button> */}
             </div>
             <div className="flex flex-col w-full">
-              <h1 className="text-[20px] font-semibold">Follow us on x.com</h1>
+              <h1 className="text-[20px] font-semibold">Play GEEK</h1>
               <p className="text-[#9a96a6] text-[16px] font-medium pt-1 pb-10">
-                Join our social page to get regular updates about this airdrop
-                bot and its great potentials x
+                Play the $GEEK and earn future token!
               </p>
 
               <p className="w-full text-center text-[14px] font-semibold text-[#49ee49] pb-4">
-                {taskCompleted2 ? "Task is Completed" : ""}
+                {taskCompleted ? "Task is Completed" : ""}
               </p>
               <div className="bg-cards rounded-[10px] p-[14px] flex justify-between items-center">
                 <div className="flex items-center flex-1 space-x-2">
@@ -247,7 +248,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
                 <div className="flex items-center flex-1 space-x-2">
                   <div className="flex flex-col space-y-1">
                     <span className="font-semibold">
-                      Follow us on x.com
+                      Play GEEK
                     </span>
 
                     {message && (
@@ -258,7 +259,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
                   </div>
                 </div>
                 <div className="">
-                  {taskCompleted2 ? (
+                  {taskCompleted ? (
                     <></>
                   ) : (
                     <>
@@ -298,10 +299,10 @@ const TaskTw = ({ showModal, setShowModal }) => {
                     </button>
                   )}
 
-                  {taskCompleted2 && <></>}
+                  {taskCompleted && <></>}
                 </div>
               </div>
-              {taskCompleted2 ? (
+              {taskCompleted ? (
                 <>
                   <button
                     className={`my-6 w-full py-5 px-3 flex items-center rounded-[12px] justify-center text-center text-[20px] font-medium text-[#6a6978] bg-btn2`}
@@ -357,7 +358,7 @@ const TaskTw = ({ showModal, setShowModal }) => {
                 <div className="flex justify-center w-full pb-12">
                   <button
                     onClick={finishMission}
-                    className="bg-gradient-to-b gradient from-[#ffba4c] to-[#aa6900] w-full py-5 px-3 flex items-center justify-center text-center rounded-[12px] font-semibold text-[22px]"
+                    className="bg-gradient-to-b from-[#3a5fd4] to-[#5078e0] w-full py-5 px-3 flex items-center justify-center text-center rounded-[12px] font-semibold text-[22px]"
                   >
                     Claim
                   </button>
@@ -371,4 +372,4 @@ const TaskTw = ({ showModal, setShowModal }) => {
   );
 };
 
-export default TaskTw;
+export default TaskGeek;
