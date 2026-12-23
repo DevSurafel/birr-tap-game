@@ -125,17 +125,10 @@ digital-birr/
    ```
 
 4. **Configure environment variables**
-   
-   The Telegram bot token needs to be set as an environment variable in your Netlify dashboard:
-   - `REACT_APP_TELEGRAM_BOT_TOKEN`: Your Telegram bot token
 
-5. **Configure Firebase**
-   
-   The Firebase configuration is in `src/firebase.js`. The current configuration includes:
-   - Project: digital-e-birr
-   - Database: Firestore
-   
-   Note: Firebase web API keys are public and safe to include in client-side code.
+   Copy `.env.example` to `.env` and fill in the values. In production set the same variables in the Netlify dashboard.
+   - `REACT_APP_FIREBASE_*`: Firebase web config (bundled into the client)
+   - `TELEGRAM_BOT_TOKEN`: Telegram bot token, used **only** by the Netlify functions (`telegram-bot.js` and `check-membership.js`). Do not give it a `REACT_APP_` prefix, or it will be embedded in the public bundle.
 
 ### Development
 
@@ -208,8 +201,8 @@ Three types of boosts available:
 
 ## 🔒 Security Notes
 
-- Firebase API keys are public keys meant for client-side use
-- Telegram bot token is stored securely in environment variables
+- Firebase config is read from `REACT_APP_FIREBASE_*` environment variables; protect data with Firestore security rules
+- The Telegram bot token is only read server-side; task membership checks go through `/api/check-membership` (Netlify function)
 - All sensitive operations should go through Netlify functions
 
 ## 📱 Supported Platforms

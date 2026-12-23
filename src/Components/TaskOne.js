@@ -9,6 +9,7 @@ import {
   doc,
   setDoc,
 } from "firebase/firestore";
+import { checkMembership } from "../utils/checkMembership";
 import { useUser } from "../context/userContext";
 // import { EnergyContext } from "../context/EnergyContext";
 
@@ -83,10 +84,7 @@ const TaskOne = ({ showModal, setShowModal }) => {
       clearInterval(intervalId);
     }
 
-    const response = await fetch(
-      `https://api.telegram.org/bot${process.env.REACT_APP_BOT_TOKEN_BOT_TOKEN}/getChatMember?chat_id=-1001379581156&user_id=${id}`
-    );
-    const data = await response.json();
+    const data = await checkMembership("-1001379581156", id);
 
     if (data.ok && (data.result.status === "member" || data.result.status === "administrator" || data.result.status === "creator")) {
       setIsVerified(true);
