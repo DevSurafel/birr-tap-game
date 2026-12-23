@@ -114,8 +114,8 @@ ${isActive
         }}
       >
         
-        <img src={lot} className="w-[28px] -mb-[2px]" alt="lot" />
-        <span className="font-medium">Airdrop</span>
+        <img src={lot} className="w-[28px] -mb-[2px]" alt="stats" />
+        <span className="font-medium">Stats</span>
       </NavLink>
     </div>
   );

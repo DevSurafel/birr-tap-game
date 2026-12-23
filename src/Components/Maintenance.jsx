@@ -1,4 +1,4 @@
-// src/Components/MaintenancePage.jsx
+// Shown instead of the game when the app is built with REACT_APP_MAINTENANCE=true.
 import React from "react";
 import { FrownIcon } from "lucide-react";
 
@@ -8,7 +8,7 @@ const Maintenance = () => {
       <div className="w-full max-w-md bg-[#1e2340] text-slate-100 relative rounded-lg p-6 shadow-lg border border-[#2a2f4a]">
         <div className="flex flex-col items-center gap-6 text-center">
           <div className="flex items-center gap-2 text-xl font-medium">
-            <span>Under Maintenance </span>
+            <span>Under maintenance</span>
             <FrownIcon className="h-7 w-7 text-yellow-400" />
           </div>
 

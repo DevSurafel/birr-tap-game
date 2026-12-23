@@ -1,206 +1,123 @@
-import { useEffect, useState } from "react"
-import Cart from "../assets/lottery-cards/car.svg"
-import Moto from "../assets/lottery-cards/biclycle.svg"
-import Phone from "../assets/lottery-cards/phone.svg"
-import Notebook from "../assets/lottery-cards/notebook.svg"
-import { doc, updateDoc } from "@firebase/firestore"
-import { db } from "../firebase"
-import { useUser } from "../context/userContext"
-const veicles = [
-  {
-    name: "Rolls Royace",
-    value: "250",
-    image: Cart,
-    heart: true,
-    title: <strong className="text-white text-[15px]">COMING SOON!💰</strong>,
-    description: (
-      <>
-        <p className="text-white/60 text-base">Get ready to shift your luck into high gear!</p>
-        <p className="text-white/60 text-base">Tokens will be distributed soon and can be traded on major exchanges.
+import React, { useEffect, useState } from "react";
+import { doc, updateDoc } from "firebase/firestore";
+import { db } from "../firebase";
+import { useUser } from "../context/userContext";
+import Animate from "../Components/Animate";
+import { formatCompact, formatNumber, getLevelProgress } from "../utils/gameLogic";
+import coinSmall from "../images/coinsmall.png";
 
-We're in the mining phase where players earn more $BIRR for the airdrop.
+const HeartIcon = ({ filled }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="30" height="30" stroke={filled ? "none" : "gray"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <defs>
+      <linearGradient id="heartGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" style={{ stopColor: "#ff4e50", stopOpacity: 1 }} />
+        <stop offset="100%" style={{ stopColor: "#f00000", stopOpacity: 1 }} />
+      </linearGradient>
+    </defs>
+    <path
+      d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+      fill={filled ? "url(#heartGradient)" : "none"}
+    />
+  </svg>
+);
 
-The airdrop date will be announced soon in our Telegram channel.</p>
-        <p className="text-white/60 text-base">#StayTuned</p>
-      </>
-    )
+const StatCard = ({ label, value, hint }) => (
+  <div className="bg-cards border-[1px] border-borders rounded-[10px] p-4 flex flex-col">
+    <span className="text-[#9a96a6] text-[13px]">{label}</span>
+    <span className="text-white text-[22px] font-bold">{value}</span>
+    {hint && <span className="text-[#9a96a6] text-[11px]">{hint}</span>}
+  </div>
+);
 
-  },
-  {
-    name: "Iphone 15 pro max",
-    value: "40 000",
-    image: Phone,
-    heart: false,
-    title: <strong className="text-white text-[17px]">WIN THE LATEST iPHONE 15 PRO MAX!</strong>,
-    description: (
-      <>
-        <p className="text-white/60 text-base">Enter our exciting lottery for a chance to get your hands on the brand-new iPhone 15 Pro Max!</p>
-        <p className="text-white/60 text-base">- Prize: iPhone 15 Pro Max (256GB/512GB/1TB)</p>
-        <p className="text-white/60 text-base">- Draw date: [insert date]</p>
-        <p className="text-white/60 text-base">- Tickets available until [insert time]</p>
-        <p className="text-white/60 text-base">Experience the cutting-edge technology, stunning display, and advanced cameras of Apple's flagship device!</p>
-        <p className="text-white/60 text-base">Don't miss out! Get your ticket now and take a chance to upgrade your mobile experience!</p>
-        <p className="text-white/60 text-base">Good luck!</p>
-      </>
-    )
-
-  },
-
-  {
-    name: "Ducati Panigale V4 S",
-    value: "2 0000",
-    image: Moto,
-    heart: true,
-    title: <strong className="text-white text-[17px]">REV UP YOUR DREAMS!</strong>,
-    description: (
-      <>
-        <p className="text-white/60 text-base">Enter our high-octane lottery for a chance to win the ultimate ride - a Ducati Panigale V4 S (2023)!</p>
-        <p className="text-white/60 text-base">- Prize: Ducati Panigale V4 S (2023) - 1103cc, 214 HP, 7-speed gearbox</p>
-        <p className="text-white/60 text-base">- Draw date: [insert date]</p>
-        <p className="text-white/60 text-base">- Tickets available until [insert time]</p>
-        <p className="text-white/60 text-base">Feel the rush of adrenaline as you take this beast on the road! With its sleek design and exceptional performance, this bike is a true champion's ride.</p>
-        <p className="text-white/60 text-base">Get your ticket now and shift your luck into high gear!</p>
-        <p className="text-white/60 text-base">Good luck!</p>
-      </>
-    )
-  },
-  {
-    name: "Macbook air m2",
-    value: "1 0000",
-    image: Notebook,
-    heart: true,
-    title: <strong className="text-white text-[17px]">WIN THE ULTIMATE LAPTOP EXPERIENCE!</strong>,
-    description: (
-      <>
-        <p className="text-white/60 text-base">Enter our exciting lottery for a chance to win $5,000 CASH!</p>
-        <p className="text-white/60 text-base">- Prize: $5,000</p>
-        <p className="text-white/60 text-base">- Draw date: [insert date]</p>
-        <p className="text-white/60 text-base">- Tickets available until [insert time]</p>
-        <p className="text-white/60 text-base">Imagine the possibilities with an extra $5,000 in your pocket!</p>
-        <p className="text-white/60 text-base">Pay off bills, treat yourself, or invest in your future - the choice is yours!</p>
-        <p className="text-white/60 text-base">Get your ticket now and make your dreams a reality!</p>
-        <p className="text-white/60 text-base">Good luck!</p>
-      </>
-    )
-  },
-]
-
+// Community and personal statistics. Replaces the old "Airdrop" screen, which
+// promised a token and prize draws that do not exist.
 const Stats = () => {
-  const [current] = useState(0);
-  const { isFavorited, favouriteCounts, } = useUser();
-  const [isFavoritedSelect, setIsFavoritedSelect] = useState(isFavorited);
-  const telegramUser = window.Telegram.WebApp.initDataUnsafe?.user;
-  const [totalcounts, setTotalCounts] = useState(favouriteCounts);
+  const { id, isFavorited, setIsFavorited, favouriteCounts, setFavouriteCounts, users, totalCount, balance, refBonus, tapBalance, level, referrals } = useUser();
+  const [liked, setLiked] = useState(isFavorited);
+  const [saving, setSaving] = useState(false);
 
+  useEffect(() => setLiked(isFavorited), [isFavorited]);
+
+  const toggleLike = async () => {
+    if (!id || saving) return;
+    const next = !liked;
+    setSaving(true);
+    setLiked(next);
+    setFavouriteCounts((c) => Math.max(0, c + (next ? 1 : -1)));
+    try {
+      await updateDoc(doc(db, "telegramUsers", id), { favorite: next });
+      setIsFavorited(next);
+    } catch (error) {
+      console.error("Failed to update like:", error);
+      setLiked(!next);
+      setFavouriteCounts((c) => Math.max(0, c + (next ? -1 : 1)));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Keep the counter honest if the server count is briefly behind.
   useEffect(() => {
-    // Update local state when `isFavorited` changes
-    setIsFavoritedSelect(isFavorited);
-    setTotalCounts(favouriteCounts);
-  }, [isFavorited, favouriteCounts]); // Depend on isFavorited to trigger re-render when it changes
-
-  const favorite = async () => {
-    try {
-      const newValue = !isFavoritedSelect;
-      const newCount = newValue ? totalcounts + 1 : totalcounts - 1; // Increment or decrement count
-
-      setIsFavoritedSelect(newValue);  // Update UI immediately
-      setTotalCounts(newCount);      // Update favorite count immediately
-
-      await sendUserData(newValue);    // Sync with Firestore
-    } catch (error) {
-      console.error('Failed to update favorite status:', error);
-      // Optionally revert state on error
-      setIsFavoritedSelect(isFavorited);
-    }
-  };
-
-  const sendUserData = async (newValue) => {
-    try {
-      if (telegramUser) {
-        const { id: userId } = telegramUser;
-        const userRef = doc(db, 'telegramUsers', userId.toString());
-        await updateDoc(userRef, { favorite: newValue });
-        console.log('User data updated successfully');
-      }
-    } catch (error) {
-      console.error('Error saving user in Firestore:', error);
-      throw error;
-    }
-  };
-
-
-
-  const HeartIcon = ({ filled }) => (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      width="30"
-      height="30"
-      stroke={filled ? 'none' : 'gray'}
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <defs>
-        <linearGradient id="heartGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" style={{ stopColor: "#ff4e50", stopOpacity: 1 }} />
-          <stop offset="100%" style={{ stopColor: "#f00000", stopOpacity: 1 }} />
-        </linearGradient>
-      </defs>
-      <path
-        d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
-        fill={filled ? 'url(#heartGradient)' : 'none'}
-      />
-    </svg>
-  );
-
+    if (liked && favouriteCounts === 0) setFavouriteCounts(1);
+  }, [liked, favouriteCounts, setFavouriteCounts]);
 
   return (
-    <div className="h-screen  overflow-y-auto flex flex-col">
-      <div className="flex-1 flex flex-col pt-8 px-6 max-w-[728px] mx-auto w-full">
-
-        {/* Scrollable content */}
-        <main className="mt-12  flex-1 max-h-[calc(100vh-100px)]">
-          <div>
-            <div className="relative">
-              <div className="p-4 flex justify-center items-center">
-                <img
-                  src={veicles[current].image}
-                  alt="scr"
-                  className="h-[150px] object-contain"
-                />
-              </div>
-
-              <div className="absolute top-[-40%] right-0 sm:right-6 md:right-0 lg:right-10 flex flex-col items-center justify-center pr-2">
-                <button onClick={favorite} className="focus:outline-none mb-2 transform scale-150">
-                  <HeartIcon filled={isFavoritedSelect} />
-                </button>
-                <div className="text-white mt-0">
-                  <span className="text-[#3CA4EB]  flex justify-center items-center rounded-md w-20 h-8">
-                    {totalcounts} Likes
-                  </span>
-                </div>
-              </div>
-
-
-
-
-            </div>
-
+    <Animate>
+      <div className="h-screen overflow-y-auto flex flex-col pb-[140px]">
+        <div className="flex-1 flex flex-col px-6 max-w-[728px] mx-auto w-full space-y-5">
+          <div className="flex items-center justify-between">
+            <h1 className="text-white text-[28px] font-bold">Stats</h1>
+            <button onClick={toggleLike} disabled={saving} className="flex items-center space-x-2" aria-label={liked ? "Unlike BIRR" : "Like BIRR"}>
+              <HeartIcon filled={liked} />
+              <span className="text-[#3CA4EB] font-medium">{formatNumber(favouriteCounts)} likes</span>
+            </button>
           </div>
 
-          <div className="mt-8">
-            <span className="text-[#3CA4EB] bg-[#323B4F] flex justify-center items-center rounded-md w-32 h-12">
-              AIRDROP 💳
-            </span>
-            <div className="mt-6 flex flex-col gap-2">
-              {veicles[current].title}
-              {veicles[current].description}
+          <section className="space-y-2">
+            <h2 className="text-[#9d99a9] text-[16px] font-medium">Community</h2>
+            <div className="grid grid-cols-2 gap-2">
+              <StatCard label="Players" value={formatNumber(users)} />
+              <StatCard label="Points mined" value={formatCompact(totalCount)} hint="All players, all time" />
             </div>
-          </div>
-        </main>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-[#9d99a9] text-[16px] font-medium">You</h2>
+            <div className="bg-cards border-[1px] border-borders rounded-[10px] p-4 flex items-center space-x-3">
+              <img src={coinSmall} className="w-[40px]" alt="" />
+              <div className="flex flex-col">
+                <span className="text-[#9a96a6] text-[13px]">Balance (incl. referral bonus)</span>
+                <span className="text-white text-[24px] font-bold">{formatNumber(balance + refBonus)}</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <StatCard label="Earned by tapping" value={formatCompact(tapBalance)} />
+              <StatCard label="Friends invited" value={formatNumber(referrals.length)} hint={`+${formatCompact(refBonus)} bonus`} />
+            </div>
+            <div className="bg-cards border-[1px] border-borders rounded-[10px] p-4">
+              <div className="flex items-center justify-between pb-2">
+                <span className="flex items-center space-x-2">
+                  <img src={level.imgUrl} className="w-[28px]" alt="" />
+                  <span className="text-white font-semibold">{level.name} league</span>
+                </span>
+                <span className="text-[#9a96a6] text-[13px]">{Math.round(getLevelProgress(tapBalance))}% to next</span>
+              </div>
+              <div className="flex w-full p-[4px] items-center bg-energybar rounded-[10px] border-[1px] border-borders">
+                <div className="h-[8px] rounded-[8px] bg-btn" style={{ width: `${getLevelProgress(tapBalance)}%` }} />
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-[#323B4F] rounded-[10px] p-4 space-y-1">
+            <h2 className="text-white font-semibold">About BIRR points</h2>
+            <p className="text-white/70 text-[14px]">
+              BIRR points are in-game points for leagues, boosts and leaderboards. They are not a cryptocurrency or token,
+              cannot be bought, sold or withdrawn, and have no monetary value.
+            </p>
+          </section>
+        </div>
       </div>
-    </div>
+    </Animate>
   );
 };
 
