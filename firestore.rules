@@ -1,0 +1,84 @@
+rules_version = '2';
+
+// Firestore security rules for Digital BIRR.
+// Deploy with: firebase deploy --only firestore:rules
+//
+// The game identifies players by their Telegram id, not by Firebase Auth, so
+// these rules cannot tell WHO is writing. They enforce what a write may look
+// like: no deletes, no renaming users, balances that only move within sane
+// limits, claimed rewards that cannot be "unclaimed" and claimed again, and
+// read-only game configuration. For full protection enable server validation
+// (REACT_APP_SERVER_VALIDATION=true) and set SERVER_VALIDATION below to true,
+// so tap progress can only be written by the Netlify functions (Admin SDK).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Flip to true once the sync-taps / claim-task functions are deployed.
+    function serverValidation() { return false; }
+
+    function isNumber(v) { return v is int || v is float; }
+    function unchanged(field) {
+      return request.resource.data.get(field, null) == resource.data.get(field, null);
+    }
+    function listNeverShrinks(field) {
+      return request.resource.data.get(field, []).size() >= resource.data.get(field, []).size();
+    }
+    function delta(field) {
+      return request.resource.data.get(field, 0) - resource.data.get(field, 0);
+    }
+
+    // Admin-managed game configuration.
+    match /tasks/{taskId} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /manualTasks/{taskId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /telegramUsers/{userId} {
+      // Leaderboard, referrals and community stats read other players' docs.
+      allow read: if true;
+
+      allow create: if userId.matches('^[0-9]{1,20}$')
+        && request.resource.data.userId == userId
+        && request.resource.data.balance == 0
+        && request.resource.data.tapBalance == 0
+        && request.resource.data.referrals.size() == 0
+        && request.resource.data.get('refereeId', null) != userId;
+
+      allow update: if unchanged('userId')
+        && unchanged('refereeId')
+        && unchanged('userNo')
+        && isNumber(request.resource.data.balance)
+        && isNumber(request.resource.data.tapBalance)
+        // Largest single legitimate reward is the 10M Challenger milestone.
+        && delta('balance') <= 10000000
+        // Lifetime tap balance only grows, and only by a plausible amount per save.
+        && delta('tapBalance') >= 0
+        && delta('tapBalance') <= 1000000
+        && listNeverShrinks('claimedMilestones')
+        && listNeverShrinks('claimedReferralRewards')
+        && request.resource.data.get('referrals', []).size() <= 10000
+        && (!serverValidation() || (unchanged('tapBalance') && unchanged('lastTapSyncAt')));
+
+      allow delete: if false;
+    }
+
+    // One document per (user, social task): <userId>_<taskId>.
+    match /userTasks/{docId} {
+      allow read: if true;
+      allow create: if !serverValidation()
+        && docId == request.resource.data.userId + '_' + request.resource.data.taskId
+        && request.resource.data.completed == true;
+      allow update: if !serverValidation()
+        && resource.data.completed != true
+        && request.resource.data.completed == true
+        && unchanged('userId')
+        && unchanged('taskId');
+      allow delete: if false;
+    }
+  }
+}

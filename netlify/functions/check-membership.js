@@ -4,18 +4,16 @@
 // GET /api/check-membership?chat_id=<chat>&user_id=<telegram user id>
 // Responds with { ok, result: { status } } (same shape the client already expects).
 
-// Only these chats can be queried, so the function is not an open proxy to the Bot API.
-const ALLOWED_CHATS = (process.env.TELEGRAM_ALLOWED_CHAT_IDS ||
-  "-1001379581154,-1001379581156,-1001379581159,-1002317598425")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
+const TASKS = require("../../src/config/socialTasks.json");
+const { json } = require("./lib/http");
 
-const json = (statusCode, body) => ({
-  statusCode,
-  headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-  body: JSON.stringify(body),
-});
+// Only chats used by tasks can be queried, so the function is not an open proxy
+// to the Bot API. TELEGRAM_ALLOWED_CHAT_IDS (comma separated) overrides the list.
+const ALLOWED_CHATS = (process.env.TELEGRAM_ALLOWED_CHAT_IDS
+  ? process.env.TELEGRAM_ALLOWED_CHAT_IDS.split(",")
+  : TASKS.map((t) => t.chatId))
+  .map((s) => String(s || "").trim())
+  .filter(Boolean);
 
 exports.handler = async (event) => {
   if (event.httpMethod !== "GET") {
