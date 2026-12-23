@@ -1,18 +1,15 @@
 import { useEffect, useState } from 'react';
 import { MdOutlineKeyboardArrowLeft, MdOutlineKeyboardArrowRight } from "react-icons/md";
 import { useUser } from '../context/userContext';
+import { LEVELS } from '../utils/gameLogic';
 
-const userLevels = [
-  { name: 'Iron', icon: '/iron.webp', tapBalanceRequired: 1000 },
-  { name: 'Bronze', icon: '/bronze.webp', tapBalanceRequired: 50000 },
-  { name: 'Silver', icon: '/silver.webp', tapBalanceRequired: 500000 },
-  { name: 'Gold', icon: '/gold.webp', tapBalanceRequired: 1000000 },
-  { name: 'Platinum', icon: '/platinum.webp', tapBalanceRequired: 2500000 },
-  { name: 'Diamond', icon: '/diamond.webp', tapBalanceRequired: 5000000 },
-  { name: 'Master', icon:'/master.webp', tapBalanceRequired: 10000000 },
-  { name: 'Grand Master', icon: '/grandmaster.webp', tapBalanceRequired: 20000000 }, // Grand Master level
-  { name: 'Challenger', icon: '/challenger.webp', tapBalanceRequired: 50000000 } // Challenger level
-];
+// Built from the same thresholds the game uses to assign leagues, so the
+// "next league at" numbers shown here always match the real promotion rules.
+const userLevels = LEVELS.map((level, index) => ({
+  name: level.name,
+  icon: level.imgUrl,
+  tapBalanceRequired: LEVELS[index + 1] ? LEVELS[index + 1].minTapBalance : 50000000,
+}));
 
 
 

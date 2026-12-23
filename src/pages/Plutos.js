@@ -1,32 +1,32 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
-import { db } from '../firebase'; // Adjust the path as needed
 import styled, { keyframes } from "styled-components";
 import { MdOutlineKeyboardArrowRight } from "react-icons/md";
+import { IoCheckmarkCircle, IoClose } from 'react-icons/io5';
+import { db } from '../firebase';
 import Animate from '../Components/Animate';
 import Spinner from '../Components/Spinner';
-import { useUser } from '../context/userContext';
 import Levels from '../Components/Levels';
+import { useUser } from '../context/userContext';
+import { SERVER_VALIDATION, syncTaps } from '../utils/api';
+import { createTapLimiter, formatNumber, getLevelProgress } from '../utils/gameLogic';
 import flash from "../images/flash.webp";
-import { IoCheckmarkCircle, IoClose } from 'react-icons/io5';
 import ref from '../images/ref.webp';
-import { NavLink, useNavigation } from 'react-router-dom';
-import lot from '../images/lot.webp'
-const slideUp = keyframes`
-  0% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  80% {
-    opacity: 1;
-    transform: translateY(-350px);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-350px);
-  }
-`;
+import coinSmall from '../images/coinsmall.png';
+import coinBig from '../images/bcen.png';
+import boostIcon from '../images/boost.webp';
 
+const BOT_USERNAME = process.env.REACT_APP_BOT_USERNAME || "digital_birr_bot";
+const MAX_TAPS_PER_SECOND = 15; // client-side autoclicker guard (server allows 20)
+const SAVE_DEBOUNCE_MS = 1000; // save shortly after the player stops tapping
+const SAVE_MAX_WAIT_MS = 5000; // ...and at least this often during long sessions
+const TURBO_MULTIPLIER = 5;
+
+const slideUp = keyframes`
+  0% { opacity: 1; transform: translateY(0); }
+  80% { opacity: 1; transform: translateY(-350px); }
+  100% { opacity: 0; transform: translateY(-350px); }
+`;
 
 const SlideUpText = styled.div`
   position: absolute;
@@ -36,7 +36,7 @@ const SlideUpText = styled.div`
   font-weight: 600;
   left: ${({ x }) => x}px;
   top: ${({ y }) => y}px;
-  pointer-events: none; /* To prevent any interaction */
+  pointer-events: none;
 `;
 
 const Container = styled.div`
@@ -47,591 +47,332 @@ const Container = styled.div`
   height: 100%;
 `;
 
+function triggerHapticFeedback() {
+  const haptic = window.Telegram?.WebApp?.HapticFeedback;
+  if (haptic) {
+    haptic.impactOccurred('light');
+  } else if ('vibrate' in navigator) {
+    navigator.vibrate(30);
+  }
+}
+
 const Plutos = () => {
   const imageRef = useRef(null);
   const [clicks, setClicks] = useState([]);
-  const { referrals, balance, tapBalance, energy, battery, tapGuru, mainTap, setIsRefilling, refillIntervalRef, refillEnergy, setEnergy, tapValue, setTapBalance, setBalance, refBonus, level, loading, id, profitPerHour } = useUser();
-  // eslint-disable-next-line
-  const [points, setPoints] = useState(0);
+  const {
+    referrals, balance, tapBalance, energy, battery, tapGuru, setIsRefilling, refillIntervalRef,
+    refillEnergy, setEnergy, tapValue, setTapBalance, setBalance, refBonus, level, loading, id,
+  } = useUser();
   const [copied, setCopied] = useState(false);
-  // eslint-disable-next-line
-  const [isDisabled, setIsDisabled] = useState(false);
-  // eslint-disable-next-line
-  const [openClaim, setOpenClaim] = useState(false);
-  // eslint-disable-next-line
-  const [congrats, setCongrats] = useState(false);
-  // eslint-disable-next-line
-  const [glowBooster, setGlowBooster] = useState(false);
   const [showLevels, setShowLevels] = useState(false);
-  const debounceTimerRef = useRef(null);
-  // eslint-disable-next-line
-  const refillTimerRef = useRef(null);
-  const isUpdatingRef = useRef(false);
-  const accumulatedBalanceRef = useRef(balance);
-  const accumulatedEnergyRef = useRef(energy);
-  const accumulatedTapBalanceRef = useRef(tapBalance);
-  const refillTimeoutRef = useRef(null); // Add this line
-  const [showMining, setShowMining] = useState(false);
-
   const [showInvitation, setShowInvitation] = useState(false);
-  const navigation = useNavigation();
-  const [isLoading, setLoading] = useState(true);
-  function triggerHapticFeedback() {
-    const isAndroid = /Android/i.test(navigator.userAgent);
-    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const [throttled, setThrottled] = useState(false);
 
-    if (isIOS && window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback) {
-      window.Telegram.WebApp.HapticFeedback.impactOccurred('medium');
-    } else if (isAndroid && 'vibrate' in navigator) {
-      // Use the vibration API on Android
-      navigator.vibrate(50); // Vibrate for 50ms
-    } else {
-      console.warn('Haptic feedback not supported on this device.');
-    }
-  }
+  // Values accumulated between saves.
+  const pendingTapsRef = useRef(0);
+  const pendingTurboRef = useRef(false);
+  const latestRef = useRef({ balance, tapBalance, energy });
+  const debounceTimerRef = useRef(null);
+  const firstPendingAtRef = useRef(0);
+  const isSavingRef = useRef(false);
+  const refillTimeoutRef = useRef(null);
+  const tapLimiterRef = useRef(createTapLimiter(MAX_TAPS_PER_SECOND));
 
+  useEffect(() => {
+    latestRef.current = { balance, tapBalance, energy };
+  }, [balance, tapBalance, energy]);
 
+  const inviteLink = `https://t.me/${BOT_USERNAME}?start=r${id}`;
 
+  const saveProgress = async () => {
+    const telegramUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
+    if (!telegramUser || isSavingRef.current || pendingTapsRef.current === 0) return;
 
-  const handleClick = (e) => {
-    triggerHapticFeedback();
+    const taps = pendingTapsRef.current;
+    const turbo = pendingTurboRef.current;
+    pendingTapsRef.current = 0;
+    pendingTurboRef.current = false;
+    firstPendingAtRef.current = 0;
+    isSavingRef.current = true;
 
-    if (energy <= 0 || isDisabled || isUpdatingRef.current) {
-      setGlowBooster(true); // Trigger glow effect if energy and points are 0
-      setTimeout(() => {
-        setGlowBooster(false); // Remove glow effect after 1 second
-      }, 300);
-      return; // Exit if no energy left or if clicks are disabled or if an update is in progress
-    }
-
-    const { offsetX, offsetY, target } = e.nativeEvent;
-    const { clientWidth, clientHeight } = target;
-
-    const horizontalMidpoint = clientWidth / 2;
-    const verticalMidpoint = clientHeight / 2;
-
-    const animationClass =
-      offsetX < horizontalMidpoint
-        ? 'wobble-left'
-        : offsetX > horizontalMidpoint
-          ? 'wobble-right'
-          : offsetY < verticalMidpoint
-            ? 'wobble-top'
-            : 'wobble-bottom';
-
-    // Remove previous animations
-    imageRef.current.classList.remove(
-      'wobble-top',
-      'wobble-bottom',
-      'wobble-left',
-      'wobble-right'
-    );
-
-    // Add the new animation class
-    imageRef.current.classList.add(animationClass);
-
-    // Remove the animation class after animation ends to allow re-animation on the same side
-    setTimeout(() => {
-      imageRef.current.classList.remove(animationClass);
-    }, 500); // duration should match the animation duration in CSS
-
-    // Increment the count
-    const rect = e.target.getBoundingClientRect();
-    const newClick = {
-      id: Date.now(), // Unique identifier
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
-
-    setClicks((prevClicks) => [...prevClicks, newClick]);
-
-    // Update state immediately for UI
-    setEnergy((prevEnergy) => {
-      const newEnergy = Math.max(prevEnergy - tapValue.value, 0); // Ensure energy does not drop below zero
-      accumulatedEnergyRef.current = newEnergy;
-      return newEnergy;
-    });
-
-    setPoints((prevPoints) => prevPoints + tapValue.value);
-
-    setBalance((prevBalance) => {
-      const newBalance = prevBalance + tapValue.value;
-      accumulatedBalanceRef.current = newBalance;
-      return newBalance;
-    });
-
-    setTapBalance((prevTapBalance) => {
-      const newTapBalance = prevTapBalance + tapValue.value;
-      accumulatedTapBalanceRef.current = newTapBalance;
-      return newTapBalance;
-    });
-
-    // Remove the click after the animation duration
-    setTimeout(() => {
-      setClicks((prevClicks) =>
-        prevClicks.filter((click) => click.id !== newClick.id)
-      );
-    }, 1000);
-
-    clearTimeout(debounceTimerRef.current);
-    debounceTimerRef.current = setTimeout(updateFirestore, 1000); // Adjust the delay as needed
-
-    // Reset the refill timer
-    clearInterval(refillIntervalRef.current); // Stop refilling while the user is active
-    setIsRefilling(false); // Set refilling state to false
-    clearTimeout(refillTimeoutRef.current);
-    refillTimeoutRef.current = setTimeout(() => {
-      if (energy < battery.energy) {
-        refillEnergy();
+    try {
+      if (SERVER_VALIDATION) {
+        // The server decides how many taps count; adopt its numbers.
+        const res = await syncTaps(taps, turbo);
+        if (res.ok) {
+          setBalance(res.balance);
+          setTapBalance(res.tapBalance);
+          if (!turbo) setEnergy(res.energy);
+          if (res.rejectedTaps > 0) setThrottled(true);
+        } else {
+          console.error('Tap sync rejected:', res.error);
+        }
+      } else {
+        const { balance: b, tapBalance: tb, energy: e } = latestRef.current;
+        await updateDoc(doc(db, 'telegramUsers', telegramUser.id.toString()), {
+          balance: b,
+          energy: e,
+          tapBalance: tb,
+        });
       }
-    }, 1000);
+    } catch (error) {
+      console.error('Error saving progress:', error);
+    } finally {
+      isSavingRef.current = false;
+    }
   };
 
+  // Flush unsaved taps when leaving the screen.
+  useEffect(() => () => {
+    clearTimeout(debounceTimerRef.current);
+    clearTimeout(refillTimeoutRef.current);
+    saveProgress();
+    // eslint-disable-next-line
+  }, []);
 
-  const handleClickGuru = (e) => {
+  const scheduleSave = () => {
+    const now = Date.now();
+    if (!firstPendingAtRef.current) firstPendingAtRef.current = now;
+    clearTimeout(debounceTimerRef.current);
+    const waited = now - firstPendingAtRef.current;
+    const delay = waited >= SAVE_MAX_WAIT_MS ? 0 : SAVE_DEBOUNCE_MS;
+    debounceTimerRef.current = setTimeout(saveProgress, delay);
+  };
+
+  const handleTap = (e) => {
+    const turbo = tapGuru;
     triggerHapticFeedback();
 
-    if (energy <= 0 || isDisabled || isUpdatingRef.current) {
-      setGlowBooster(true); // Trigger glow effect if energy and points are 0
-      setTimeout(() => {
-        setGlowBooster(false); // Remove glow effect after 1 second
-      }, 300);
+    if (!turbo && energy < tapValue.value) return;
+    if (!tapLimiterRef.current()) {
+      setThrottled(true);
       return;
     }
 
-    const { offsetX, offsetY, target } = e.nativeEvent;
-    const { clientWidth, clientHeight } = target;
+    const { offsetX, target } = e.nativeEvent;
+    const animationClass = offsetX < target.clientWidth / 2 ? 'wobble-left' : 'wobble-right';
+    const img = imageRef.current;
+    if (img) {
+      img.classList.remove('wobble-top', 'wobble-bottom', 'wobble-left', 'wobble-right');
+      img.classList.add(animationClass);
+      setTimeout(() => img.classList.remove(animationClass), 500);
+    }
 
-    const horizontalMidpoint = clientWidth / 2;
-    const verticalMidpoint = clientHeight / 2;
-
-    const animationClass =
-      offsetX < horizontalMidpoint
-        ? 'wobble-left'
-        : offsetX > horizontalMidpoint
-          ? 'wobble-right'
-          : offsetY < verticalMidpoint
-            ? 'wobble-top'
-            : 'wobble-bottom';
-
-    // Remove previous animations
-    imageRef.current.classList.remove(
-      'wobble-top',
-      'wobble-bottom',
-      'wobble-left',
-      'wobble-right'
-    );
-
-    // Add the new animation class
-    imageRef.current.classList.add(animationClass);
-
-    // Remove the animation class after animation ends
-    setTimeout(() => {
-      imageRef.current.classList.remove(animationClass);
-    }, 500);
-
-    // Increment the count
     const rect = e.target.getBoundingClientRect();
-    const newClick = {
-      id: Date.now(), // Unique identifier
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
+    const newClick = { id: `${Date.now()}-${Math.random()}`, x: e.clientX - rect.left, y: e.clientY - rect.top };
+    setClicks((prev) => [...prev, newClick]);
+    setTimeout(() => setClicks((prev) => prev.filter((c) => c.id !== newClick.id)), 1000);
 
-    setClicks((prevClicks) => [...prevClicks, newClick]);
+    const points = tapValue.value * (turbo ? TURBO_MULTIPLIER : 1);
+    if (!turbo) setEnergy((prev) => Math.max(prev - tapValue.value, 0));
+    setBalance((prev) => prev + points);
+    setTapBalance((prev) => prev + points);
 
-    // Update state immediately for UI
-    setEnergy((prevEnergy) => {
-      const newEnergy = Math.max(prevEnergy - 0, 0); // Ensure energy does not drop below zero
-      accumulatedEnergyRef.current = newEnergy;
-      return newEnergy;
-    });
+    pendingTapsRef.current += 1;
+    if (turbo) pendingTurboRef.current = true;
+    scheduleSave();
 
-    setPoints((prevPoints) => prevPoints + tapValue.value * 5);
-
-    setBalance((prevBalance) => {
-      const newBalance = prevBalance + tapValue.value * 5;
-      accumulatedBalanceRef.current = newBalance;
-      return newBalance;
-    });
-
-    setTapBalance((prevTapBalance) => {
-      const newTapBalance = prevTapBalance + tapValue.value * 5;
-      accumulatedTapBalanceRef.current = newTapBalance;
-      return newTapBalance;
-    });
-
-    // Remove the click after the animation duration
-    setTimeout(() => {
-      setClicks((prevClicks) => prevClicks.filter((click) => click.id !== newClick.id));
-    }, 1000);
-
-    // Reset the debounce timer
-    clearTimeout(debounceTimerRef.current);
-    debounceTimerRef.current = setTimeout(updateFirestore, 1000);
-
+    // Pause refilling while the player is active, resume a second later.
     clearInterval(refillIntervalRef.current);
     setIsRefilling(false);
     clearTimeout(refillTimeoutRef.current);
     refillTimeoutRef.current = setTimeout(() => {
-      if (energy < battery.energy) {
-        refillEnergy();
-      }
+      if (energy < battery.energy) refillEnergy();
     }, 1000);
   };
 
-
-  const updateFirestore = async () => {
-    const telegramUser = window.Telegram.WebApp.initDataUnsafe?.user;
-    if (telegramUser) {
-      const { id: userId } = telegramUser;
-      const userRef = doc(db, 'telegramUsers', userId.toString());
-
-      // Set updating flag
-      isUpdatingRef.current = true;
-
-      try {
-        await updateDoc(userRef, {
-          balance: accumulatedBalanceRef.current,
-          energy: accumulatedEnergyRef.current,
-          tapBalance: accumulatedTapBalanceRef.current,
-        });
-
-        // No need to update state here as it is already updated immediately in handleClick
-
-        // Reset accumulated values to current state values
-        accumulatedBalanceRef.current = balance;
-        accumulatedEnergyRef.current = energy;
-        accumulatedTapBalanceRef.current = tapBalance;
-      } catch (error) {
-        console.error('Error updating balance and energy:', error);
-      } finally {
-        // Clear updating flag
-        isUpdatingRef.current = false;
-      }
-    }
-  };
-
-
-
-  const energyPercentage = (energy / battery.energy) * 100;
-
-
-
-  const formatNumber = (num) => {
-    if (num < 100000) {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    } else if (num < 1000000) {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    } else {
-      return (num / 1000000).toFixed(3).replace(".", ".") + " M";
-    }
-  };
-
-  const StartMining = () => {
-    setShowMining(false);
-    navigation('./cards')
-  };
-
-
-  const copyToClipboard = () => {
-    const reflink = `https://t.me/digital_birr_bot?start=r${id}`;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(reflink)
-        .then(() => {
-          setCopied(true);
-          setShowInvitation(false)
-          setCongrats(true);
-          setTimeout(() => setCopied(false), 10000);
-          setTimeout(() => {
-            setCongrats(false)
-          }, 4000)
-          // Reset the copied state after 2 seconds
-        })
-        .catch((err) => {
-          console.error("Failed to copy text: ", err);
-        });
-    } else {
-      // Fallback method
-      const textArea = document.createElement("textarea");
-      textArea.value = reflink;
-      document.body.appendChild(textArea);
-      textArea.select();
-      try {
-        document.execCommand("copy");
-        setCopied(true);
-
-
-        setTimeout(() => setCopied(false), 2000); // Reset the copied state after 2 seconds
-      } catch (err) {
-        console.error("Failed to copy", err);
-      }
-      document.body.removeChild(textArea);
-    }
-  };
-
   useEffect(() => {
-    // Set a timeout to change the loading state after 10 seconds
-    const timer = setTimeout(() => {
-      setLoading(false);
-    }, 10000);
+    if (!throttled) return undefined;
+    const t = setTimeout(() => setThrottled(false), 1500);
+    return () => clearTimeout(t);
+  }, [throttled]);
 
-    // Cleanup the timeout if the component is unmounted before the timer completes
-    return () => clearTimeout(timer);
-  }, []);
+  const copyToClipboard = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(inviteLink);
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = inviteLink;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textArea);
+      }
+      setShowInvitation(false);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
+    } catch (err) {
+      console.error("Failed to copy", err);
+    }
+  };
+
+  const shareInvite = () => {
+    const text = "Play BIRR with me on Telegram: tap, climb the leagues and earn bonus points together.";
+    const url = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(text)}`;
+    const tg = window.Telegram?.WebApp;
+    if (tg?.openTelegramLink) tg.openTelegramLink(url);
+    else window.open(url, "_blank", "noopener");
+  };
+
+  const energyPercentage = battery.energy ? (energy / battery.energy) * 100 : 0;
+  const leagueProgress = Math.round(getLevelProgress(tapBalance));
+
+  if (loading) return <Spinner />;
+
   return (
-    <>
-      {loading ? (
-        <Spinner />
-      ) : (
-        <Animate>
-
-          <div
-            className={`${showInvitation === true ? "visible" : "invisible"} absolute bottom-0 left-0 right-0 h-fit bg-[#1e2340f7] z-[100] rounded-tl-[20px] rounded-tr-[20px] flex justify-center px-4 py-5`}
+    <Animate>
+      {/* Invite sheet */}
+      <div
+        className={`${showInvitation ? "visible" : "invisible"} absolute bottom-0 left-0 right-0 h-fit bg-[#1e2340f7] z-[100] rounded-tl-[20px] rounded-tr-[20px] flex justify-center px-4 py-5`}
+      >
+        <div className="w-full flex flex-col justify-between py-8">
+          <button
+            onClick={() => setShowInvitation(false)}
+            aria-label="Close"
+            className="flex items-center justify-center absolute right-8 top-8"
           >
-            <div className="w-full flex flex-col justify-between py-8">
-              <button
-                onClick={() => setShowInvitation(false)}
-                className="flex items-center justify-center absolute right-8 top-8 text-center rounded-[12px] font-medium text-[16px]"
-              >
-                <IoClose size={24} className="text-[#9a96a6]" />
-              </button>
+            <IoClose size={24} className="text-[#9a96a6]" />
+          </button>
 
-
-              <div className="w-full flex justify-center flex-col items-center">
-                <div className="w-[120px] h-[120px] rounded-[25px] bg-[#252e57] flex items-center justify-center">
-                  <img alt="claim" src={ref} className="w-[100px] h-[100px]" />
-                </div>
-                <h3 className="font-semibold text-[32px] py-4">
-                  Your Invite Link
-                </h3>
-                <div className="text-[#9a96a6] text-[13px]">
-                  https://t.me/digital_birr_bot?start=r{id}
-                </div>
-
-                <div className="flex flex-1 items-center space-x-2">
-
-                </div>
-              </div>
-
-              <div className="w-full flex justify-center pb-6 pt-4">
-                <button
-                  onClick={copyToClipboard}
-                  className={`bg-gradient-to-b from-[#3a5fd4] to-[#5078e0] text-[white] w-full py-5 px-3 flex items-center justify-center text-center rounded-[12px] font-semibold text-[22px]`}
-                >
-                  Copy
-                </button>
-              </div>
+          <div className="w-full flex justify-center flex-col items-center">
+            <div className="w-[120px] h-[120px] rounded-[25px] bg-[#252e57] flex items-center justify-center">
+              <img alt="" src={ref} className="w-[100px] h-[100px]" />
             </div>
+            <h3 className="font-semibold text-[32px] py-4">Your invite link</h3>
+            <div className="text-[#9a96a6] text-[13px] break-all text-center">{inviteLink}</div>
+            <p className="text-[#9a96a6] text-[13px] pt-3 text-center">
+              You get 10% of the points your friends earn, plus bonuses in Tasks &gt; Ref Tasks.
+            </p>
           </div>
-          <div
-            className={`${showMining === true ? "visible" : "invisible"
-              } absolute bottom-0 left-0 right-0 h-fit bg-[#1e2340f7] z-[100] rounded-tl-[20px] rounded-tr-[20px] flex justify-center px-4 py-5`}
+
+          <div className="w-full flex space-x-2 pb-6 pt-4">
+            <button
+              onClick={shareInvite}
+              className="bg-gradient-to-b from-[#3a5fd4] to-[#5078e0] text-white w-full py-5 px-3 rounded-[12px] font-semibold text-[20px]"
+            >
+              Share
+            </button>
+            <button
+              onClick={copyToClipboard}
+              className="bg-[#252e57] text-white w-full py-5 px-3 rounded-[12px] font-semibold text-[20px]"
+            >
+              Copy
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col justify-center w-full overflow-hidden">
+        {/* Quick stats */}
+        <div className="border-[1px] border-borders flex items-center justify-between mx-[25px] p-2 bg-[#1F2942] rounded-lg">
+          <div className="flex items-center space-x-1" title="Points per tap">
+            <img src={coinSmall} className="w-[22px]" alt="" />
+            <span className="text-[#fff] text-[15px] font-bold">+{tapValue.value}{tapGuru ? ` x${TURBO_MULTIPLIER}` : ""}</span>
+          </div>
+          <div className="h-[20px] w-[1px] bg-[#FFFFFF33]" />
+          <div className="flex items-center space-x-1" title="Friends invited">
+            <img src={ref} className="w-[25px]" alt="" />
+            <span className="text-[#fff] text-[15px] font-bold">{referrals.length}</span>
+          </div>
+          <div className="h-[20px] w-[1px] bg-[#FFFFFF33]" />
+          <div className="flex items-center space-x-1" title="Progress to the next league">
+            <img src={boostIcon} className="w-[20px]" alt="" />
+            <span className="text-[#fff] text-[15px] font-bold">{leagueProgress}%</span>
+          </div>
+        </div>
+
+        {/* League + invite */}
+        <div className="flex items-center justify-between m-1 p-1 mt-[0.5px] rounded-lg w-full">
+          <button
+            onClick={() => setShowLevels(true)}
+            className="flex border-[1px] border-borders items-center justify-center w-auto max-w-[200px] bg-[#1F2942] rounded-lg ml-4 p-1"
           >
-            <div className="w-full flex flex-col justify-between py-8">
-              <button
-                onClick={() => setShowMining(false)}
-                className="flex items-center justify-center absolute right-8 top-8 text-center rounded-[12px] font-medium text-[16px]"
-              >
-                <IoClose size={24} className="text-[#9a96a6]" />
-              </button>
+            <img src={level.imgUrl} className="w-[30px] mr-2" alt="" />
+            <h2 className="text-[17px] font-normal text-white">{level.name}</h2>
+            <MdOutlineKeyboardArrowRight className="w-[30px] h-[30px] text-[#9d99a9] mt-[2px]" />
+          </button>
 
+          <button
+            onClick={() => setShowInvitation(true)}
+            className="flex items-center border-[1px] border-borders p-1 bg-[#1F2942] rounded-lg justify-center w-[110px] mr-6 text-white text-[17px]"
+          >
+            <img src={ref} className="w-[37px] mr-1" alt="" />
+            Invite
+            <MdOutlineKeyboardArrowRight className="w-[24px] h-[24px] text-[#9d99a9]" />
+          </button>
+        </div>
 
-              <div className="w-full flex justify-center flex-col items-center">
-                <div className="w-[120px] h-[120px] rounded-[25px] bg-[#252e57] flex items-center justify-center">
-                  <img alt="claim" src={require('../images/card.png')} className="w-[100px] h-[100px]" />
-                </div>
-                <h3 className="font-semibold text-[32px] py-4">
-                  Boost Your Profit Per Hour
-                </h3>
-                <div className=" text-[18px]">
-                  Tap the menu diamond to buy upgrades for your income
-                </div>
+        {/* Balance */}
+        <div className="flex space-x-[2px] justify-center items-center">
+          <img src={coinSmall} className="w-[40px] mt-1" alt="" />
+          <h1 className="text-[#fff] text-[42px] font-extrabold">{formatNumber(balance + refBonus)}</h1>
+        </div>
+        <p className="text-center text-[11px] text-[#9a96a6] -mt-1">In-game points. No monetary value.</p>
 
-                <div className="flex flex-1 items-center space-x-2">
+        {/* Coin */}
+        <div className="relative flex items-center justify-center w-full pb-24">
+          <div className="bg-[#35389e] blur-[50px] absolute rotate-[35deg] w-[400px] h-[160px] top-10 -left-40 rounded-full"></div>
 
-                </div>
-              </div>
-
-              <div className="w-full flex justify-center pb-6 pt-4">
-                <button
-                  onClick={StartMining}
-                  className={`bg-gradient-to-b gradient from-[#ffba4c] to-[#aa6900] w-full py-5 px-3 flex items-center justify-center text-center rounded-[12px] font-semibold text-[22px]`}
-                >
-                  <img src={require('../images/coinsmall.png')} className='w-6 h-8' />
-                  Start Mining
-                </button>
-              </div>
-            </div>
+          <div className={`${tapGuru ? 'block' : 'hidden'} pyro`}>
+            <div className="before"></div>
+            <div className="after"></div>
           </div>
 
-          <div className="flex flex-col justify-center w-full overflow-hidden">
-            {/* New top section with coin, gems, and other counters */}
-            <div className="border-[1px] border-borders flex items-center justify-between mx-[25px] p-2 bg-[#1F2942] rounded-lg">
-  {/* Coins */}
-  <div className="flex items-center space-x-1 cursor-pointer">
-    <img src={require('../images/card.png')} className="w-[25px]" alt="coin" />
-    <div className='flex flex-1 flex-col'>
-      <span className="text-[#fff] text-[15px] font-bold">0</span>
-    </div>
-  </div>
+          <div className="w-[350px] h-[350px] relative flex items-center justify-center">
+            <img src="/lihgt.webp" alt="" className={`mb-12 ml-3 absolute w-[330px] rotate-45 ${tapGuru ? 'block' : 'hidden'}`} />
 
-  {/* Vertical Line */}
-  <div className="h-[20px] w-[1px] bg-[#FFFFFF33]" />
-
-  {/* Gems */}
-  <div className="flex items-center space-x-1">
-    <img src={lot} className="w-[20px]" alt="coin" />
-    <div className='flex flex-1 flex-col'>
-      <span className="text-[#fff] text-[15px] font-bold">0</span>
-    </div>
-  </div>
-
-  {/* Vertical Line */}
-  <div className="h-[20px] w-[1px] bg-[#FFFFFF33]" />
-
-  {/* Tokens */}
-  <div className="flex items-center space-x-1">
-    <img src={ref} className="w-[25px]" alt="token" />
-    <span className="text-[#fff] text-[15px] font-bold">{referrals.length}</span>
-  </div>
-
-  {/* Vertical Line */}
-  <div className="h-[20px] w-[1px] bg-[#FFFFFF33]" />
-
-  {/* Other Item */}
-  <div className="flex items-center space-x-1">
-    <img src={require('../images/Youtube.png')} className="w-[20px]" alt="other" />
-    <span className="text-[#fff] text-[15px] font-bold">0</span>
-  </div>
-</div>
-
-
-            {/* Bottom Section */}
-            <div className="flex items-center justify-between m-1 p-1 mt-[0.5px] rounded-lg w-full">
-              {/* Levels Section */}
-              <div onClick={() => setShowLevels(true)} className="cursor-pointer flex border-[1px] border-borders items-center justify-center w-auto max-w-[200px] bg-[#1F2942] rounded-lg ml-4 p-1">
-                <img src={level.imgUrl} className="w-[30px] mr-2" alt="bronze" />
-                <h2  className="curson-pointer text-[17px] font-normal text-white">
-                  {level.name}
-                </h2>
-                <MdOutlineKeyboardArrowRight className="w-[30px] h-[30px] text-[#9d99a9] mt-[2px]" />
-              </div>
-
-              {/* Invite Button */}
-              <div className="flex cursor-pointer border-[1px] border-borders P-1 bg-[#1F2942] rounded-lg justify-center w-[110px] mr-6">
-                <img src={ref} className="w-[37px] mr-2" />
-                <button
-                  onClick={() => { setShowInvitation(true) }}
-                  className="flex items-center justify-center   text-white font-normal py-1 text-[17px] rounded-md w-full">
-                   Invite
-                  <MdOutlineKeyboardArrowRight className="w-[30px] h-[30px] mr-1 text-[#9d99a9]" />
-                </button>
-              </div>
-
+            <div className="image-container mb-10">
+              <Container>
+                <img
+                  onPointerDown={handleTap}
+                  ref={imageRef}
+                  src={coinBig}
+                  alt="Tap the coin"
+                  draggable={false}
+                  className="wobble-image !w-[250px] select-none"
+                />
+                {clicks.map((click) => (
+                  <SlideUpText key={click.id} x={click.x} y={click.y}>
+                    +{tapValue.value * (tapGuru ? TURBO_MULTIPLIER : 1)}
+                  </SlideUpText>
+                ))}
+              </Container>
             </div>
-
-
-
-            {/* Balance shown */}
-            <div className="flex space-x-[2px] justify-center  items-center ">
-              <div className="w-[50px] h-[50px]">
-                <img src={require('../images/coinsmall.png')} className="w-[40px] mt-1" alt="coin" />
-              </div>
-              <h1 className="text-[#fff] text-[42px] font-extrabold">
-                {formatNumber(balance + refBonus)} <br />
-              </h1>
-            </div>
-
-
-            <div className="relative flex items-center justify-center w-full pb-24 ">
-              <div className="bg-[#35389e] blur-[50px] absolute rotate-[35deg] w-[400px] h-[160px] top-10 -left-40 rounded-full"></div>
-
-              <div class={`${tapGuru ? 'block' : 'hidden'} pyro`}>
-                <div class="before"></div>
-                <div class="after"></div>
-              </div>
-
-              <div className="w-[350px] h-[350px] relative flex items-center justify-center">
-                <img src="/lihgt.webp" alt="err" className={`mb-12  ml-3 absolute w-[330px] rotate-45 ${tapGuru ? 'block' : 'hidden'}`} />
-
-                <div className="image-container mb-10">
-                  {mainTap && (
-                    <Container>
-                      <img
-                        onPointerDown={handleClick}
-                        onDoubleClick={handleClick}
-                        ref={imageRef}
-                        src={require('../images/bcen.png')}
-                        alt="Wobble"
-                        className="wobble-image !w-[250px] select-none"
-                      />
-                      {clicks.map((click) => (
-                        <SlideUpText key={click.id} x={click.x} y={click.y}>
-                          +{tapValue.value}
-                        </SlideUpText>
-                      ))}
-                    </Container>
-                  )}
-                  {tapGuru && (
-                    <Container>
-                      <img
-                        onDoubleClick={handleClickGuru}
-                        onPointerDown={handleClickGuru}
-                        ref={imageRef}
-                        src={require('../images/bcen.png')}
-                        alt="Wobble"
-                        className="wobble-image !w-[250px] select-none"
-                      />
-                      {clicks.map((click) => (
-                        <SlideUpText key={click.id} x={click.x} y={click.y}>
-                          +{tapValue.value * 5}
-                        </SlideUpText>
-                      ))}
-                    </Container>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col space-y-6 fixed bottom-[120px] left-0 right-0 justify-center items-center px-5">
-              <div className="flex flex-col items-center justify-center w-full">
-                <div className="flex pb-[6px] space-x-1 items-center justify-center text-[#fff]">
-                  <img alt="flash" src={flash} className="w-[20px]" />
-                  <div>
-                    <span className="text-[14px] font-bold">{energy.toFixed(0)}</span>
-                    <span className="text-[14px] font-medium">/ {battery.energy}</span>
-                  </div>
-                </div>
-                <div className="flex w-full p-[4px] h-[20px] items-center bg-energybar rounded-[12px] border-[1px] border-borders2">
-                  <div
-                    className="bg-[#D329E9] h-full rounded-full transition-width duration-100"
-
-                    style={{ width: `${energyPercentage}%` }}
-                  ></div>
-                </div>
-              </div>
-            </div>
-
-            <div className={`${congrats === true ? "visible bottom-6" : "invisible bottom-[-10px]"} z-[60] ease-in duration-300 w-full fixed left-0 right-0 px-4`}>
-              <div className="w-full text-[#54d192] flex items-center space-x-2 px-4 bg-[#121620ef] h-[50px] rounded-[8px]">
-                <IoCheckmarkCircle size={24} className="" />
-                <span className="font-medium">
-                  Good
-                </span>
-              </div>
-            </div>
-
-            <Levels showLevels={showLevels} setShowLevels={setShowLevels} />
           </div>
+        </div>
 
-        </Animate>
-      )}
-    </>
+        {/* Energy */}
+        <div className="flex flex-col space-y-6 fixed bottom-[120px] left-0 right-0 justify-center items-center px-5">
+          <div className="flex flex-col items-center justify-center w-full">
+            <div className="flex pb-[6px] space-x-1 items-center justify-center text-[#fff]">
+              <img alt="" src={flash} className="w-[20px]" />
+              <div>
+                <span className="text-[14px] font-bold">{energy.toFixed(0)}</span>
+                <span className="text-[14px] font-medium"> / {battery.energy}</span>
+              </div>
+              {throttled && <span className="text-[12px] text-[#ffce68] pl-2">Slow down a little</span>}
+            </div>
+            <div className="flex w-full p-[4px] h-[20px] items-center bg-energybar rounded-[12px] border-[1px] border-borders2">
+              <div
+                className="bg-[#D329E9] h-full rounded-full transition-width duration-100"
+                style={{ width: `${energyPercentage}%` }}
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <div className={`${copied ? "visible bottom-6" : "invisible bottom-[-10px]"} z-[60] ease-in duration-300 w-full fixed left-0 right-0 px-4`}>
+          <div className="w-full text-[#54d192] flex items-center space-x-2 px-4 bg-[#121620ef] h-[50px] rounded-[8px]">
+            <IoCheckmarkCircle size={24} />
+            <span className="font-medium">Invite link copied</span>
+          </div>
+        </div>
+
+        <Levels showLevels={showLevels} setShowLevels={setShowLevels} />
+      </div>
+    </Animate>
   );
-
 };
-
 
 export default Plutos;

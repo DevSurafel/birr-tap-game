@@ -1,0 +1,32 @@
+[
+  {
+    "id": "task_tele_1",
+    "title": "Join the BIRR Telegram community",
+    "description": "We post game updates, new tasks and league events in our Telegram group. Join it and claim your points.",
+    "actionLabel": "Join the community",
+    "url": "https://t.me/+p9ThUnIaaV0wYzZk",
+    "chatId": "-1001379581156",
+    "reward": 50000,
+    "failMessage": "Join the Telegram community first, then press Check again."
+  },
+  {
+    "id": "task_geek",
+    "title": "Try the GEEK mini app",
+    "description": "Open the GEEK mini app and join its Telegram community.",
+    "actionLabel": "Open GEEK",
+    "url": "https://t.me/geeks_house_bot/geeks?startapp=M1TCA35W6624399776",
+    "chatId": "-1001379581159",
+    "reward": 50000,
+    "failMessage": "Open GEEK and join its community first, then press Check again."
+  },
+  {
+    "id": "task_corn",
+    "title": "Try the CORN mini app",
+    "description": "Open the CORN mini app and join its Telegram community.",
+    "actionLabel": "Open CORN",
+    "url": "https://t.me/Corn/PlayCornBattles?startapp=6624399776",
+    "chatId": "-1001379581154",
+    "reward": 50000,
+    "failMessage": "Open CORN and join its community first, then press Check again."
+  }
+]

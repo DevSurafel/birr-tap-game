@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { updateDoc, doc } from 'firebase/firestore';
+import { updateDoc, doc, increment, arrayUnion } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useUser } from '../context/userContext';
 import { IoCheckmarkCircle } from 'react-icons/io5';
 import congratspic from "../images/celebrate.gif";
 import Animate from '../Components/Animate';
 import ref from "../images/ref.webp";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch } from "react-redux";
 import { setTask } from '../features/taskSlice';
 
 const friendsRewards = [
@@ -32,22 +32,19 @@ const friendsRewards = [
 
 
 const ReferralRewards = ({ setNotify }) => {
-  const { referrals, balance, setBalance, id, claimedReferralRewards, setClaimedReferralRewards } = useUser();
+  const { referrals, setBalance, id, claimedReferralRewards, setClaimedReferralRewards } = useUser();
   const [congrats, setCongrats] = useState(false);
-  const taskInitial = useSelector((state) => state.tasks.task);
-  const [count, setCount] = useState(0);
   const dispatch = useDispatch();
 
   const handleClaim = async (reward) => {
     if (referrals.length >= reward.referralsRequired && !claimedReferralRewards.includes(reward.title)) {
-      const newBalance = balance + reward.bonusAward;
       try {
         const userRef = doc(db, 'telegramUsers', id);
         await updateDoc(userRef, {
-          balance: newBalance,
-          claimedReferralRewards: [...claimedReferralRewards, reward.title],
+          balance: increment(reward.bonusAward),
+          claimedReferralRewards: arrayUnion(reward.title),
         });
-        setBalance(newBalance);
+        setBalance((prev) => prev + reward.bonusAward);
         setClaimedReferralRewards([...claimedReferralRewards, reward.title]);
 
         setCongrats(true);
@@ -64,40 +61,14 @@ const ReferralRewards = ({ setNotify }) => {
     return new Intl.NumberFormat().format(num).replace(/,/g, " ");
   };
 
-  const updateTaskNotify = (task) => {
-    dispatch(setTask(task || taskInitial));
-  };
-
   useEffect(() => {
-    // Calculate claimable rewards count
-    let claimableCount = 0;
-    friendsRewards.forEach((reward) => {
-      if (referrals.length >= reward.referralsRequired && !claimedReferralRewards.includes(reward.title)) {
-        claimableCount++;
-      }
-    });
-    setCount(claimableCount);
-
-    // Trigger notifications if necessary
-    if (claimableCount > 0) {
-      setNotify(true);
-      updateTaskNotify(true);
-    }
+    const claimable = friendsRewards.some(
+      (reward) => referrals.length >= reward.referralsRequired && !claimedReferralRewards.includes(reward.title)
+    );
+    setNotify(claimable);
+    if (claimable) dispatch(setTask(true));
   }, [referrals, claimedReferralRewards, setNotify, dispatch]);
 
-  useEffect(() => {
-    // Show the back button and handle back navigation
-    window.Telegram.WebApp.BackButton.show();
-    const handleBackButtonClick = () => {
-      window.history.back();
-    };
-    window.Telegram.WebApp.BackButton.onClick(handleBackButtonClick);
-
-    return () => {
-      window.Telegram.WebApp.BackButton.offClick(handleBackButtonClick);
-      window.Telegram.WebApp.BackButton.hide();
-    };
-  }, []);
 
   return (
     <Animate>

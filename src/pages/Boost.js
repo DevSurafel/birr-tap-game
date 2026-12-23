@@ -6,7 +6,8 @@ import multi from "../images/multi.webp";
 import flash from "../images/flash.webp";
 import boost from "../images/boost.webp";
 import { MdOutlineKeyboardArrowRight } from "react-icons/md";
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, updateDoc, increment } from 'firebase/firestore';
+import { formatNumber, timeUntilUtcMidnight } from '../utils/gameLogic';
 import { db } from '../firebase'; // Adjust the path as needed
 import { useUser } from "../context/userContext";
 import { IoClose } from "react-icons/io5";
@@ -215,15 +216,6 @@ const Boost = () => {
 
 
 
-  const formatNumber = (num) => {
-    if (num < 100000) {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    } else if (num < 1000000) {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    } else {
-      return (num / 1000000).toFixed(3).replace(".", ".") + " M";
-    }
-  };
 
 
   const handleUpgrade = async () => {
@@ -236,7 +228,7 @@ const Boost = () => {
       try {
         await updateDoc(userRef, {
           tapValue: newTapValue,
-          balance: balance - upgradeCost
+          balance: increment(-upgradeCost)
         });
         setTapValue(newTapValue);
         setBalance((prevBalance) => prevBalance - upgradeCost);
@@ -265,7 +257,7 @@ const Boost = () => {
       try {
         await updateDoc(userRef, {
           battery: newEnergyValue,
-          balance: balance - energyUpgradeCost,
+          balance: increment(-energyUpgradeCost),
           energy: newEnergyValue.energy
         });
         setBattery(newEnergyValue);
@@ -301,7 +293,7 @@ const Boost = () => {
       try {
         await updateDoc(userRef, {
           timeRefill: newChargingValue,
-          balance: balance - chargingUpgradeCost,
+          balance: increment(-chargingUpgradeCost),
         });
         setTimeRefill(newChargingValue);
         setBalance((prevBalance) => prevBalance - chargingUpgradeCost);
@@ -349,7 +341,9 @@ const Boost = () => {
         const userRef = doc(db, 'telegramUsers', id.toString());
         await updateDoc(userRef, {
           freeGuru: newRemainingClicks,
-          timeSta: new Date()
+          timeSta: new Date(),
+          // Lets the server accept turbo taps (x5) only during this window.
+          turboUntil: Date.now() + 22 * 1000
         });
         startTimer();
         setMainTap(false);
@@ -376,7 +370,9 @@ const Boost = () => {
         const userRef = doc(db, 'telegramUsers', id.toString());
         await updateDoc(userRef, {
           fullTank: newRemainingTank,
-          timeStaTank: new Date()
+          timeStaTank: new Date(),
+          energy: battery.energy,
+          lastTapSyncAt: Date.now()
         });
         location('/'); // Navigate to /home without refreshing the page
         localStorage.setItem('energy', battery.energy);
@@ -392,17 +388,7 @@ const Boost = () => {
     };
   };
 
-  const calculateTimeRemaining = () => {
-    const now = new Date();
-    const nextDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    const timeDiff = nextDate - now;
-
-    const hours = Math.floor(timeDiff / (1000 * 60 * 60));
-    const minutes = Math.floor((timeDiff % (1000 * 60 * 60)) / (1000 * 60));
-    const seconds = Math.floor((timeDiff % (1000 * 60)) / 1000);
-
-    return { hours, minutes, seconds };
-  };
+  const calculateTimeRemaining = () => timeUntilUtcMidnight(new Date());
   const [timeRemaining, setTimeRemaining] = useState(calculateTimeRemaining());
 
   useEffect(() => {

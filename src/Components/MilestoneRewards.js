@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { updateDoc, doc } from 'firebase/firestore';
+import { updateDoc, doc, increment, arrayUnion } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useUser } from '../context/userContext';
 import { IoCheckmarkCircle } from 'react-icons/io5';
 import congratspic from "../images/celebrate.gif";
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { setTask } from '../features/taskSlice';
 
 const milestones = [
@@ -69,20 +69,19 @@ const milestones = [
 const MilestoneRewards = ({ setNotify }) => {
 
   const dispatch = useDispatch();
-  const { tapBalance, balance, setBalance, id, claimedMilestones, setClaimedMilestones } = useUser();
+  const { tapBalance, setBalance, id, claimedMilestones, setClaimedMilestones } = useUser();
   const [congrats, setCongrats] = useState(false);
-  const [count, setCount] = useState(0);
 
   const handleClaim = async (milestone) => {
     if (tapBalance >= milestone.tapBalanceRequired && !claimedMilestones.includes(milestone.name)) {
-      const newBalance = balance + milestone.reward;
       try {
         const userRef = doc(db, 'telegramUsers', id);
+        // increment/arrayUnion apply on the server, so a stale local balance can't overwrite newer points.
         await updateDoc(userRef, {
-          balance: newBalance,
-          claimedMilestones: [...claimedMilestones, milestone.name],
+          balance: increment(milestone.reward),
+          claimedMilestones: arrayUnion(milestone.name),
         });
-        setBalance(newBalance);
+        setBalance((prev) => prev + milestone.reward);
         setClaimedMilestones([...claimedMilestones, milestone.name]);
         setCongrats(true)
 
@@ -97,40 +96,16 @@ const MilestoneRewards = ({ setNotify }) => {
     }
   };
   useEffect(() => {
-    // Calculate claimable rewards count
-    let claimableCount = 0;
-    milestones.forEach((reward) => {
-      if (tapBalance >= reward.tapBalanceRequired && !claimedMilestones.includes(reward.name)) {
-        claimableCount++;
-      }
-    });
-    setCount(claimableCount);
-
-    // Trigger notifications if necessary
-    if (claimableCount > 0) {
-      setNotify(true);
-      updateTaskNotify(true);
-    }
+    const claimable = milestones.some(
+      (reward) => tapBalance >= reward.tapBalanceRequired && !claimedMilestones.includes(reward.name)
+    );
+    setNotify(claimable);
+    // Red dot on the Tasks tab in the footer.
+    if (claimable) dispatch(setTask(true));
   }, [tapBalance, claimedMilestones, setNotify, dispatch]);
 
-  const formatNumberCliam = (num) => {
-    if (num < 100000) {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    } else if (num < 1000000) {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    } else if (num < 10000000) {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    } else {
-      return new Intl.NumberFormat().format(num).replace(/,/g, " ");
-    }
-  };
-  const updateTaskNotify = (task) => {
-    if (task == true) {
-      dispatch(setTask(true));
-    } else {
-      dispatch(setTask(false));
-    }
-  }
+  const formatNumberCliam = (num) => new Intl.NumberFormat('en-US').format(num).replace(/,/g, " ");
+
   return (
     <div className="w-full flex flex-col space-y-4">
 
@@ -139,7 +114,6 @@ const MilestoneRewards = ({ setNotify }) => {
         const isClaimable = tapBalance >= milestone.tapBalanceRequired && !claimedMilestones.includes(milestone.name);
 
         return (
-          <>
             <div key={milestone.name} className='bg-cards rounded-[10px] p-[14px] flex flex-wrap justify-between items-center'>
 
               <div className='flex flex-1 items-center space-x-1'>
@@ -186,9 +160,6 @@ const MilestoneRewards = ({ setNotify }) => {
               </div>
 
             </div>
-            {/*  */}
-
-          </>
 
 
         );
