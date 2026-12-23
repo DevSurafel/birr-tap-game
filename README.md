@@ -7,7 +7,7 @@
 [![Netlify Functions](https://img.shields.io/badge/Netlify-Functions-00C7B7?logo=netlify&logoColor=white)](https://docs.netlify.com/functions/overview/)
 [![Telegram Mini App](https://img.shields.io/badge/Telegram-Mini%20App-26A5E4?logo=telegram&logoColor=white)](https://core.telegram.org/bots/webapps)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-3-38BDF8?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![CI](https://github.com/DevSurafel/DIGITAL-BIRR/actions/workflows/ci.yml/badge.svg)](https://github.com/DevSurafel/DIGITAL-BIRR/actions/workflows/ci.yml)
+[![CI](https://github.com/DevSurafel/birr-tap-game/actions/workflows/ci.yml/badge.svg)](https://github.com/DevSurafel/birr-tap-game/actions/workflows/ci.yml)
 
 > **BIRR points are in-game points only.** They are not a cryptocurrency or token, cannot be bought, sold or withdrawn, and have no monetary value. There is no airdrop and no prize draw.
 
@@ -72,8 +72,8 @@ Without server validation the game still works, and writes progress straight to 
 Requirements: Node.js 18 or newer, a Firebase project with Firestore, a Telegram bot from [@BotFather](https://t.me/BotFather), and a Netlify site.
 
 ```bash
-git clone https://github.com/DevSurafel/DIGITAL-BIRR.git
-cd DIGITAL-BIRR
+git clone https://github.com/DevSurafel/birr-tap-game.git
+cd birr-tap-game
 npm install
 cp .env.example .env   # then fill in the values
 ```
