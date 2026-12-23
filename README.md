@@ -1,4 +1,4 @@
-# Digital BIRR
+# BIRR Tap Game
 
 **A tap-to-earn game that runs as a Telegram Mini App.** Tap the coin, refill your energy, buy boosts, climb nine leagues and invite friends for bonus points.
 
